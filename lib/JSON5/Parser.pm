@@ -274,30 +274,40 @@ sub _parse_boolean {
     return;
 }
 
+my %ESCAPE = (
+    b    => "\x08", # backspace       (U+0008)
+    t    => "\x09", # tab             (U+0009)
+    n    => "\x0A", # linefeed        (U+000A)
+    v    => "\x0B", # vertical tab    (U+000B)
+    f    => "\x0C", # form feed       (U+000C)
+    r    => "\x0D", # carriage return (U+000D)
+    '"'  => "\x22", # quote           (U+0022)
+    "'"  => "\x27", # single-quote    (U+0027)
+    '/'  => "\x2F", # slash           (U+002F)
+    '\\' => "\x5C", # backslash       (U+005C)
+);
+
 sub _parse_string {
     my $self = shift;
 
     if (/\G(?:"((?:.|(?<=\\)\n)*?)(?<!(?<!\\)\\)"|\'((?:.|(?<=\\)\n)*?)(?<!(?<!\\)\\)\')/mgc) {
         my $str = join '', grep defined, $1, $2;
 
-        # ignore escaped linefeed
-        $str =~ s!\\\n!!xmg;
-
-        # de-escape
-        $str =~ s!\\b !\x08!xmg;      # backspace       (U+0008)
-        $str =~ s!\\t !\x09!xmg;      # tab             (U+0009)
-        $str =~ s!\\n !\x0A!xmg;      # linefeed        (U+000A)
-        $str =~ s!\\f !\x0C!xmg;      # form feed       (U+000C)
-        $str =~ s!\\r !\x0D!xmg;      # carriage return (U+000D)
-        $str =~ s!\\" !\x22!xmg;      # quote           (U+0022)
-        $str =~ s!\\' !\x27!xmg;      # single-quote    (U+0027)
-        $str =~ s!\\/ !\x2F!xmg;      # slash           (U+002F)
-        $str =~ s!\\\\!\x5C!xmg;      # backslash       (U+005C)
-        $str =~ s{\\u([0-9A-Fa-f]{4})}{# unicode         (U+XXXX)
-            chr hex $1
-        }xmge;
-        $str =~ s{\\U([0-9A-Fa-f]{8})}{# unicode         (U+XXXXXXXX)
-            chr hex $1
+        # de-escape in one pass, so that each escape is read only once
+        $str =~ s{\\(?:
+            ([btnfrv"'/\\])       # single character escapes
+          | x([0-9A-Fa-f]{2})         # \xHH        (U+00HH)
+          | u([0-9A-Fa-f]{4})         # \uXXXX      (U+XXXX)
+          | U([0-9A-Fa-f]{8})         # \UXXXXXXXX  (U+XXXXXXXX)
+          | (0)(?![0-9])              # \0          (U+0000)
+          | (\n)                      # escaped linefeed is ignored
+        )}{
+              defined $1 ? $ESCAPE{$1}
+            : defined $2 ? chr hex $2
+            : defined $3 ? chr hex $3
+            : defined $4 ? chr hex $4
+            : defined $5 ? "\x00"
+            :              ''
         }xmge;
 
         ${$POINTER} = $str;
